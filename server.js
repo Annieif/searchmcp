@@ -1039,6 +1039,26 @@ function readBody(req) {
   });
 }
 
+function startSse(req, res) {
+  const sid = crypto.randomBytes(5).toString('hex');
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-store');
+  res.setHeader('X-Accel-Buffering', 'no');
+  res.setHeader('Connection', 'keep-alive');
+  cors(res);
+  res.write(`event: endpoint\ndata: ${baseUrl(req)}/messages?session_id=${sid}\n\n`);
+  const sess = {res, buf: [], t: Date.now()};
+  SESS.set(sid, sess);
+  const ping = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n');
+  }, 15000);
+  req.on('close', () => {
+    clearInterval(ping);
+    SESS.delete(sid);
+  });
+}
+
 function createServer() {
   return http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://x');
@@ -1060,25 +1080,13 @@ function createServer() {
     }
 
     if (req.method === 'GET') {
-      if (path === '/sse' || path === '/sse/') {
-        const sid = crypto.randomBytes(5).toString('hex');
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-        res.setHeader('Cache-Control', 'no-cache, no-store');
-        res.setHeader('X-Accel-Buffering', 'no');
-        res.setHeader('Connection', 'keep-alive');
-        cors(res);
-        res.write(`event: endpoint\ndata: ${baseUrl(req)}/messages?session_id=${sid}\n\n`);
-        const sess = {res, buf: [], t: Date.now()};
-        SESS.set(sid, sess);
-        const ping = setInterval(() => {
-          if (!res.writableEnded) res.write(': ping\n\n');
-        }, 15000);
-        req.on('close', () => {
-          clearInterval(ping);
-          SESS.delete(sid);
-        });
-        return;
+      const accept = String(req.headers.accept || '');
+      if (path === '/sse' || path === '/sse/' || path === '/events') {
+        return startSse(req, res);
+      }
+      if ((path === '/' || path === '/mcp' || path === '/mcp/')
+          && accept.includes('text/event-stream')) {
+        return startSse(req, res);
       }
       if (path === '/health' || path === '/healthz' || path === '/') {
         sendJson(res, 200, {
@@ -1098,7 +1106,7 @@ function createServer() {
 
     if (req.method === 'POST') {
       const body = await readBody(req);
-      if (path === '/mcp' || path === '/mcp/') {
+      if (path === '/mcp' || path === '/mcp/' || path === '/' || path === '/sse') {
         let msg;
         try {
           msg = JSON.parse(body.toString('utf8') || 'null');
@@ -1183,16 +1191,26 @@ function main() {
   const argv = process.argv.slice(2);
   let useHttp = false;
   let host = '0.0.0.0';
-  let port = 8766;
+  let port = null;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--http') useHttp = true;
+    else if (argv[i] === '--stdio') useHttp = false;
     else if (argv[i] === '--host' && argv[i + 1]) host = argv[++i];
     else if (argv[i] === '--port' && argv[i + 1]) port = parseInt(argv[++i], 10);
   }
+  const envPort = parseInt(process.env.PORT || process.env.MCP_PORT || '', 10);
+  if (port === null) port = Number.isFinite(envPort) ? envPort : 8766;
+  if (Number.isFinite(envPort)) useHttp = true;
+  if (process.env.MCP_TRANSPORT === 'http') useHttp = true;
+  if (process.env.MCP_TRANSPORT === 'stdio') useHttp = false;
   if (useHttp) {
     const srv = createServer();
     srv.listen(port, host, () => {
       log(`HTTP ${host}:${port}  /sse  /mcp  /health`);
+    });
+    srv.on('error', e => {
+      log('listen failed: ' + e.message);
+      process.exit(1);
     });
   } else {
     stdio();

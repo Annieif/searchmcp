@@ -1,11 +1,11 @@
-FROM python:3.11-slim
+FROM node:20-slim
 
 WORKDIR /app
-COPY server.py ./
+COPY server.js package.json ./
 
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONIOENCODING=utf-8
+ENV PORT=7860 \
+    MCP_TRANSPORT=http
 
 EXPOSE 7860
 
-CMD ["sh", "-c", "python -u server.py --http --host 0.0.0.0 --port ${PORT:-7860}"]
+CMD ["node", "server.js", "--http", "--host", "0.0.0.0"]
