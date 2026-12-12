@@ -1137,6 +1137,11 @@ def serve(host, port):
 
 
 def stdio():
+    try:
+        sys.stdin.reconfigure(encoding="utf-8")
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
     for line in sys.stdin:
         line = line.strip()
         if not line:
