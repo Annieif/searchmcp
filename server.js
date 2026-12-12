@@ -1161,7 +1161,7 @@ function createServer() {
   });
 }
 
-function stdio() {
+function stdio(exitOnEnd) {
   log(`stdio ready pid=${process.pid} node=${process.version}`);
   let buf = '';
   process.stdin.setEncoding('utf8');
@@ -1186,42 +1186,37 @@ function stdio() {
     }
   });
   process.stdin.on('end', () => {
-    log('stdin closed, exiting');
-    process.exit(0);
+    log('stdin closed');
+    if (exitOnEnd) process.exit(0);
   });
+  process.stdin.resume();
 }
 
 function main() {
   const argv = process.argv.slice(2);
-  let useHttp = false;
+  let forceHttp = false;
+  let forceStdio = false;
   let host = '0.0.0.0';
   let port = null;
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--http') useHttp = true;
-    else if (argv[i] === '--stdio') useHttp = false;
+    if (argv[i] === '--http') forceHttp = true;
+    else if (argv[i] === '--stdio') forceStdio = true;
     else if (argv[i] === '--host' && argv[i + 1]) host = argv[++i];
     else if (argv[i] === '--port' && argv[i + 1]) port = parseInt(argv[++i], 10);
   }
-  if (process.env.MCP_TRANSPORT === 'http') useHttp = true;
-  if (process.env.MCP_TRANSPORT === 'stdio') useHttp = false;
-  if (port === null) {
-    const envPort = parseInt(process.env.PORT || process.env.MCP_PORT || '', 10);
-    port = Number.isFinite(envPort) ? envPort : 8766;
-  } else {
-    useHttp = true;
-  }
-  if (useHttp) {
+  const envPort = parseInt(process.env.PORT || process.env.MCP_PORT || '', 10);
+  if (Number.isFinite(envPort)) port = envPort;
+  if (process.env.MCP_TRANSPORT === 'http') forceHttp = true;
+  if (process.env.MCP_TRANSPORT === 'stdio') forceStdio = true;
+  if (port === null) port = 8766;
+
+  const wantHttp = !forceStdio && (forceHttp || Number.isFinite(envPort));
+  if (wantHttp) {
     const srv = createServer();
-    srv.listen(port, host, () => {
-      log(`HTTP ${host}:${port}  /sse  /mcp  /health`);
-    });
-    srv.on('error', e => {
-      log('listen failed: ' + e.message);
-      process.exit(1);
-    });
-  } else {
-    stdio();
+    srv.on('error', e => log('http listen failed: ' + e.message));
+    srv.listen(port, host, () => log(`HTTP ${host}:${port}  /sse  /mcp  /health`));
   }
+  stdio(!wantHttp);
 }
 
 if (require.main === module) main();
