@@ -985,22 +985,48 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def _json(self, code, obj):
+    def _json(self, code, obj, extra=None):
         b = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Expose-Headers", "Mcp-Session-Id")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(b)
         self.close_connection = True
 
-    def _empty(self, code):
+    def _empty(self, code, extra=None):
         self.send_response(code)
         self.send_header("Content-Length", "0")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         self.send_header("Connection", "close")
         self.end_headers()
         self.close_connection = True
+
+    def _base(self):
+        proto = self.headers.get("X-Forwarded-Proto") or "http"
+        h = (self.headers.get("X-Forwarded-Host") or self.headers.get("Host")
+             or "%s:%d" % self.server.server_address[:2])
+        return proto + "://" + h
+
+    def do_OPTIONS(self):
+        self._empty(204, {"Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+                          "Access-Control-Allow-Headers": "Content-Type, Accept, "
+                          "Mcp-Session-Id, Mcp-Protocol-Version, Authorization",
+                          "Access-Control-Max-Age": "600"})
+
+    def do_DELETE(self):
+        p = urllib.parse.urlsplit(self.path)
+        if p.path in ("/mcp", "/mcp/"):
+            self._empty(204)
+            return
+        self._json(404, {"error": "not found"})
 
     def do_GET(self):
         p = urllib.parse.urlsplit(self.path)
@@ -1013,6 +1039,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"ok": True, "name": SERVER_INFO["name"],
                              "version": VERSION, "sessions": n,
                              "uptime": int(time.time() - _T0)})
+            return
+        if p.path in ("/mcp", "/mcp/"):
+            self._json(405, {"error": "method not allowed, use POST"},
+                       {"Allow": "POST, DELETE, OPTIONS"})
             return
         self._json(404, {"error": "not found"})
 
@@ -1029,7 +1059,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
-            self.wfile.write(("event: endpoint\ndata: /messages?session_id=%s\n\n" % sid).encode())
+            self.wfile.write(("event: endpoint\ndata: %s/messages?session_id=%s\n\n"
+                              % (self._base(), sid)).encode())
             self.wfile.flush()
             last = time.time()
             while True:
@@ -1059,17 +1090,23 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             n = 0
         body = self.rfile.read(n) if n > 0 else b""
-        if p.path == "/mcp":
+        if p.path in ("/mcp", "/mcp/"):
             try:
                 msg = json.loads(body.decode("utf-8") or "null")
             except Exception:
                 self._json(400, {"error": "bad json"})
                 return
+            if isinstance(msg, list):
+                resp = [r for r in (handle(m) for m in msg) if r is not None]
+                self._json(200, resp)
+                return
             resp = handle(msg)
             if resp is None:
                 self._empty(202)
             else:
-                self._json(200, resp)
+                sid = self.headers.get("Mcp-Session-Id") or uuid.uuid4().hex[:16]
+                self._json(200, resp, {"Mcp-Session-Id": sid,
+                                        "Mcp-Protocol-Version": PROTO})
             return
         if p.path in ("/messages", "/messages/"):
             sid = (urllib.parse.parse_qs(p.query).get("session_id") or [None])[0]
