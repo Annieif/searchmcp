@@ -2,6 +2,8 @@
 'use strict';
 
 const http = require('http');
+const https = require('https');
+const zlib = require('zlib');
 const dns = require('dns');
 const crypto = require('crypto');
 const {URL} = require('url');
@@ -171,6 +173,40 @@ function decodeBuf(buf, headers) {
   return buf.toString('utf8');
 }
 
+function fetchRawLegacy(url, h, timeout, limit) {
+  return new Promise(resolve => {
+    const mod = url.startsWith('https:') ? https : http;
+    let req;
+    try {
+      req = mod.request(url, {method: 'GET', headers: h}, res => {
+        const chunks = [];
+        let total = 0;
+        res.on('data', c => {
+          if (total < limit) {
+            chunks.push(c);
+            total += c.length;
+          }
+        });
+        res.on('end', () => {
+          let buf = Buffer.concat(chunks);
+          const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+          try {
+            if (enc === 'gzip') buf = zlib.gunzipSync(buf);
+            else if (enc === 'deflate') buf = zlib.inflateSync(buf);
+          } catch (e) {}
+          resolve({status: res.statusCode, headers: res.headers, buf: buf.slice(0, limit)});
+        });
+      });
+    } catch (e) {
+      resolve({status: null, headers: {}, buf: Buffer.alloc(0)});
+      return;
+    }
+    req.setTimeout(timeout, () => req.destroy());
+    req.on('error', () => resolve({status: null, headers: {}, buf: Buffer.alloc(0)}));
+    req.end();
+  });
+}
+
 async function fetchRaw(url, opts) {
   opts = opts || {};
   const timeout = opts.timeout || SEARCH_TIMEOUT;
@@ -182,6 +218,7 @@ async function fetchRaw(url, opts) {
     'Accept-Encoding': 'gzip, deflate',
   };
   if (opts.referer) h['Referer'] = opts.referer;
+  if (typeof fetch !== 'function') return fetchRawLegacy(url, h, timeout, limit);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeout);
   try {
