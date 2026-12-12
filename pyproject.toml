@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "searchmcp"
+version = "2.0.0"
+description = "Chinese-friendly search MCP server backed by Bing with answer tool and pagination"
+requires-python = ">=3.8"
+dependencies = []
+
+[project.scripts]
+searchmcp = "server:main"
+
+[tool.setuptools]
+py-modules = ["server"]
