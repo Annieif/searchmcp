@@ -1,0 +1,27 @@
+{
+  "name": "searchmcp",
+  "version": "2.0.0",
+  "description": "面向人类的中文搜索 MCP 服务（Node 单文件，零第三方依赖）",
+  "type": "commonjs",
+  "main": "server.js",
+  "bin": {
+    "searchmcp": "server.js"
+  },
+  "files": [
+    "server.js"
+  ],
+  "scripts": {
+    "start": "node server.js",
+    "start:http": "node server.js --http --host 0.0.0.0 --port 8766"
+  },
+  "keywords": [
+    "mcp",
+    "bing",
+    "search",
+    "chinese"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
