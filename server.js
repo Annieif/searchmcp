@@ -1162,6 +1162,7 @@ function createServer() {
 }
 
 function stdio() {
+  log(`stdio ready pid=${process.pid} node=${process.version}`);
   let buf = '';
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', chunk => {
@@ -1184,7 +1185,10 @@ function stdio() {
       });
     }
   });
-  process.stdin.on('end', () => process.exit(0));
+  process.stdin.on('end', () => {
+    log('stdin closed, exiting');
+    process.exit(0);
+  });
 }
 
 function main() {
@@ -1198,11 +1202,14 @@ function main() {
     else if (argv[i] === '--host' && argv[i + 1]) host = argv[++i];
     else if (argv[i] === '--port' && argv[i + 1]) port = parseInt(argv[++i], 10);
   }
-  const envPort = parseInt(process.env.PORT || process.env.MCP_PORT || '', 10);
-  if (port === null) port = Number.isFinite(envPort) ? envPort : 8766;
-  if (Number.isFinite(envPort)) useHttp = true;
   if (process.env.MCP_TRANSPORT === 'http') useHttp = true;
   if (process.env.MCP_TRANSPORT === 'stdio') useHttp = false;
+  if (port === null) {
+    const envPort = parseInt(process.env.PORT || process.env.MCP_PORT || '', 10);
+    port = Number.isFinite(envPort) ? envPort : 8766;
+  } else {
+    useHttp = true;
+  }
   if (useHttp) {
     const srv = createServer();
     srv.listen(port, host, () => {
